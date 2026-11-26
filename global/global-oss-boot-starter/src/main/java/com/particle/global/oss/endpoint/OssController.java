@@ -75,6 +75,7 @@ public class OssController {
 					)
 			}
 	)})
+	@PreAuthorize("hasAuthority('user')")
 	public GlobalOssVO upload(@Valid UploadCommand uploadCommand) throws IOException {
 
 		MultipartFile fileTemp = uploadCommand.getFile();
@@ -88,8 +89,8 @@ public class OssController {
 		Long fileLength = fileTemp.getSize();
 		log.info("文件上传开始，path={},originalFilename={},fileLength={},objectName={}",uploadCommand.getPath(),originalFilename,fileLength,objectName);
 
-        String mimeType = FileTool.getMimeType(objectName);
-        String upload = globalOssClientService.upload(objectName, inputStream, mimeType);
+		String mimeType = FileTool.getMimeType(objectName);
+		String upload = globalOssClientService.upload(objectName, inputStream, mimeType);
 		IoUtil.close(inputStream);
 
 		log.info("文件上传结束,uploadResult={}",upload);
@@ -100,6 +101,7 @@ public class OssController {
 	 * 下载
 	 * @param request
 	 */
+	@PreAuthorize("hasAuthority('user')")
 	@Operation(summary = "下载文件或预览文件")
 	@GetMapping(API_DOWNLOAD + "/**")
 	public void download(HttpServletRequest request, HttpServletResponse response, String objectName, String client, String c) throws Throwable {
@@ -110,7 +112,7 @@ public class OssController {
 		GlobalOssObject globalOssObject = globalOssClientService.download(finalObjectName, client);
 		if (globalOssObject != null && globalOssObject.getObjectContent() != null) {
 			if (StrUtil.isEmpty(globalOssObject.getContentType())) {
-			//	尝试获取
+				//	尝试获取
 				String mimeType = FileTool.getMimeType(finalObjectName);
 				if (StrUtil.isNotEmpty(mimeType)) {
 					response.setContentType(mimeType);
