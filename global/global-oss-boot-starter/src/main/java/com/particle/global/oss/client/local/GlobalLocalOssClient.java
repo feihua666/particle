@@ -7,7 +7,6 @@ import com.particle.global.exception.Assert;
 import com.particle.global.oss.client.AbstractGlobalOssClient;
 import com.particle.global.oss.dto.GlobalOssBucket;
 import com.particle.global.oss.dto.GlobalOssObject;
-import com.particle.global.tool.str.NetPathTool;
 import lombok.Data;
 import lombok.SneakyThrows;
 
@@ -43,7 +42,7 @@ public class GlobalLocalOssClient extends AbstractGlobalOssClient {
 
 	@Override
 	public void createBucket(String bucketName) {
-		String fullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName);
+		String fullPath = resolveBucketPath(bucketName).toString();
 		if (FileUtil.exist(fullPath)) {
 			return;
 		}
@@ -67,21 +66,21 @@ public class GlobalLocalOssClient extends AbstractGlobalOssClient {
 
 	@Override
 	public void removeBucket(String bucketName) {
-		String fullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName);
+		String fullPath = resolveBucketPath(bucketName).toString();
 		ensureDir(fullPath, bucketName);
 		FileUtil.del(fullPath);
 	}
 
 	@Override
 	public void putObject(String bucketName, String objectName, InputStream inputStream,String contentType) {
-		String fullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName,objectName);
+		String fullPath = resolveObjectPath(bucketName, objectName).toString();
 		FileUtil.writeFromStream(inputStream, fullPath);
 
 	}
 
 	@Override
 	public GlobalOssObject getObject(String bucketName, String objectName) {
-		String fullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName,objectName);
+		String fullPath = resolveObjectPath(bucketName, objectName).toString();
 		if (!FileUtil.exist(fullPath)) {
 			return null;
 		}
@@ -92,7 +91,7 @@ public class GlobalLocalOssClient extends AbstractGlobalOssClient {
 
 	@Override
 	public void removeObject(String bucketName, String objectName) {
-		String fullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName,objectName);
+		String fullPath = resolveObjectPath(bucketName, objectName).toString();
 		if (!FileUtil.exist(fullPath)) {
 			return;
 		}
@@ -102,12 +101,10 @@ public class GlobalLocalOssClient extends AbstractGlobalOssClient {
 		FileUtil.del(fullPath);
 		// 如果目录下没有文件，将目录也删除，
 		if (FileUtil.isDirEmpty(new File(parent))) {
-			String bucketPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), bucketName);
-			bucketPath = NetPathTool.ensureNotEndSlash(bucketPath);
-
-			String objectParentPath = NetPathTool.ensureNotEndSlash(parent);
 			// 判断一下，别把bucket也删除了
-			if (!StrUtil.equals(bucketPath, objectParentPath)) {
+			Path bucketPath = resolveBucketPath(bucketName);
+			Path objectParentPath = Paths.get(parent).toAbsolutePath().normalize();
+			if (!bucketPath.equals(objectParentPath)) {
 				FileUtil.del(parent);
 			}
 
@@ -116,11 +113,46 @@ public class GlobalLocalOssClient extends AbstractGlobalOssClient {
 
 	@Override
 	public void copyObject(String sourceBucketName, String sourceObjectName, String destBucketName, String destObjectName) {
-		String sourceFullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), sourceBucketName,sourceObjectName);
-		String destFullPath = NetPathTool.concat(globalLocalOssProperties.getBasePath(), destBucketName,destObjectName);
+		String sourceFullPath = resolveObjectPath(sourceBucketName, sourceObjectName).toString();
+		String destFullPath = resolveObjectPath(destBucketName, destObjectName).toString();
 		ensureFile(sourceFullPath, sourceObjectName);
 
 		FileUtil.copy(sourceFullPath, destFullPath, true);
+	}
+
+	/**
+	 * Resolve a bucket beneath the configured local storage root.
+	 * Canonical paths also prevent a bucket symlink from escaping the root.
+	 */
+	@SneakyThrows
+	private Path resolveBucketPath(String bucketName) {
+		Path basePath = Paths.get(globalLocalOssProperties.getBasePath())
+				.toAbsolutePath().normalize().toFile().getCanonicalFile().toPath();
+		Path bucketPath = basePath.resolve(bucketName).normalize();
+		Assert.isTrue(bucketPath.startsWith(basePath), "invalid bucket path");
+
+		Path canonicalBucketPath = bucketPath.toFile().getCanonicalFile().toPath();
+		Assert.isTrue(canonicalBucketPath.startsWith(basePath), "invalid bucket path");
+		return canonicalBucketPath;
+	}
+
+	/**
+	 * Resolve an object beneath its bucket. Canonicalization rejects both .. traversal
+	 * and existing symlinks that point outside the bucket.
+	 */
+	@SneakyThrows
+	private Path resolveObjectPath(String bucketName, String objectName) {
+		Assert.isTrue(StrUtil.isNotBlank(objectName), "objectName can not be blank");
+		Path bucketPath = resolveBucketPath(bucketName);
+		Path relativeObjectPath = Paths.get(objectName.replace('\\', '/'));
+		Assert.isTrue(!relativeObjectPath.isAbsolute(), "objectName must be relative");
+
+		Path objectPath = bucketPath.resolve(relativeObjectPath).normalize();
+		Assert.isTrue(objectPath.startsWith(bucketPath), "objectName must not escape bucket");
+
+		Path canonicalObjectPath = objectPath.toFile().getCanonicalFile().toPath();
+		Assert.isTrue(canonicalObjectPath.startsWith(bucketPath), "objectName must not escape bucket");
+		return canonicalObjectPath;
 	}
 
 	@Override

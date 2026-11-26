@@ -72,12 +72,7 @@ public class WebSecurityConfig {
     @Order(defaultSecurityFilterChainOrder)
     public SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http,AuthenticationManagerBuilder authenticationManagerBuilder) throws Exception {
 
-        http.authorizeHttpRequests(authorizeHttpRequests -> {
-            // 已启用 EnableGlobalMethodSecurity，这里全部放开，根据权限动态配置
-            // 注意：这里配置所有请求并不是 anyRequest,否则在扩展中不能再使用规则了
-            authorizeHttpRequests.requestMatchers("/**")
-                    .permitAll();
-        }).formLogin(formLoginConfigurer -> {
+        http.formLogin(formLoginConfigurer -> {
             formLoginConfigurer.loginPage(login_page_url)
                     .successHandler(ext.getDefaultAuthenticationSuccessHandler())
                     .failureHandler(ext.getDefaultAuthenticationFailureHandler())
@@ -99,9 +94,9 @@ public class WebSecurityConfig {
         }).csrf(httpSecurityCsrfConfigurer -> {
             httpSecurityCsrfConfigurer.disable();
         }).rememberMe(httpSecurityRememberMeConfigurer -> {
-                    //cookie，默认保存两周
-                    httpSecurityRememberMeConfigurer.rememberMeParameter("remember");
-                });
+            //cookie，默认保存两周
+            httpSecurityRememberMeConfigurer.rememberMeParameter("remember");
+        });
 
         /**
          *  下面的先注释掉，但建议不要删除，方便查阅
@@ -136,6 +131,11 @@ public class WebSecurityConfig {
                 customWebSecurityConfigure.configure(http,authenticationManagerBuilder,passwordEncoder(),ext);
             }
         }
+
+        // 放在扩展规则之后，否则 /** 会先匹配所有请求，导致扩展中的 denyAll 等规则不生效。
+        // 使用 requestMatchers 而不是 anyRequest，保留后续自定义配置规则的扩展能力。
+        http.authorizeHttpRequests(authorizeHttpRequests -> authorizeHttpRequests
+                .requestMatchers("/**").permitAll());
 
         DefaultSecurityFilterChain build = http.build();
         return build;

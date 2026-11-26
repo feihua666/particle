@@ -6,9 +6,12 @@ import com.particle.global.dto.response.SingleResponse;
 import com.particle.global.light.share.code.ErrorCodeGlobalEnum;
 import com.particle.global.light.share.code.IErrorCode;
 import com.particle.global.tool.login.LoginUserTool;
+import com.particle.global.tool.servlet.RequestTool;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -22,6 +25,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.ModelAndView;
 
 import java.util.Optional;
 
@@ -38,6 +42,9 @@ import java.util.Optional;
 // 注意：顺序需要早于全局异常处理
 @Order(Ordered.LOWEST_PRECEDENCE + 5)
 public class SecurityExceptionAdvice {
+
+    @Value("${server.error.path:${error.path:/error}}")
+    private String errorPath;
 
     public static Response createRM(IErrorCode errorCode, String userTip, Object data, Exception e) {
         log.warn("警告： errStatus={}, errCode={}, errMessage={}, data={}, exceptionMsg={}, exceptionName={} ",
@@ -63,14 +70,21 @@ public class SecurityExceptionAdvice {
      */
     @ExceptionHandler(AccessDeniedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
-    public Response handleAccessDeniedException(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex) {
-        if (LoginUserTool.isAnonymous()!=null && LoginUserTool.isAnonymous()) {
-            return createRM(ErrorCodeGlobalEnum.NO_PRIVILEGE_ANONYMOUS_ERROR, ErrorCodeGlobalEnum.NO_PRIVILEGE_ANONYMOUS_ERROR.getErrMessage(), request.getRequestURI(), ex);
-        }else if(!SecurityContextHolder.getContext().getAuthentication().isAuthenticated()){
-            return createRM(ErrorCodeGlobalEnum.ACCOUNT_NOT_LOGIN_ERROR, ErrorCodeGlobalEnum.ACCOUNT_NOT_LOGIN_ERROR.getErrMessage(), request.getRequestURI(), ex);
-
+    public Object handleAccessDeniedException(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex) {
+        boolean ajaxRequest = RequestTool.isAjaxRequest(request);
+        if (ajaxRequest) {
+            if (LoginUserTool.isAnonymous()!=null && LoginUserTool.isAnonymous()) {
+                return createRM(ErrorCodeGlobalEnum.NO_PRIVILEGE_ANONYMOUS_ERROR, ErrorCodeGlobalEnum.NO_PRIVILEGE_ANONYMOUS_ERROR.getErrMessage(), request.getRequestURI(), ex);
+            }else if(!SecurityContextHolder.getContext().getAuthentication().isAuthenticated()){
+                return createRM(ErrorCodeGlobalEnum.ACCOUNT_NOT_LOGIN_ERROR, ErrorCodeGlobalEnum.ACCOUNT_NOT_LOGIN_ERROR.getErrMessage(), request.getRequestURI(), ex);
+            }
+            return createRM(ErrorCodeGlobalEnum.NO_PRIVILEGE_ERROR, ErrorCodeGlobalEnum.NO_PRIVILEGE_ERROR.getErrMessage(), request.getRequestURI(), ex);
+        }else{
+            request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE,HttpStatus.FORBIDDEN.value());
+            // 使用动态获取的 error 路径进行转发
+            return new ModelAndView("forward:" + errorPath);
         }
-        return createRM(ErrorCodeGlobalEnum.NO_PRIVILEGE_ERROR, ErrorCodeGlobalEnum.NO_PRIVILEGE_ERROR.getErrMessage(), request.getRequestURI(), ex);
+
     }
 
 
